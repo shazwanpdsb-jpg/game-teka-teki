@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multiplayer Teka-Teki Lawak</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root { --primary: #ff4757; --secondary: #1e90ff; --dark: #2f3542; --light: #f1f2f6; }
+        body { font-family: sans-serif; background: linear-gradient(135deg, #74ebd5, #9fa4c4); margin: 0; padding: 20px; display: flex; justify-content: center; min-height: 100vh; align-items: center;}
+        .container { background: white; padding: 30px; border-radius: 20px; width: 100%; max-width: 500px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .screen { display: none; }
+        .active { display: block; }
+        input, button { width: 100%; padding: 12px; margin: 10px 0; border-radius: 10px; box-sizing: border-box; font-size: 1rem; }
+        input { border: 2px solid #ddd; }
+        button { background: var(--primary); color: white; border: none; font-weight: bold; cursor: pointer; }
+        .option-btn { background: var(--light); color: var(--dark); border: 2px solid #ccc; }
+        .player-list { text-align: left; background: #eee; padding: 10px; border-radius: 10px; }
+        .status { font-weight: bold; margin: 15px 0; color: var(--secondary); }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🤣 TEKA-TEKI ONLINE 🤣</h1>
+
+    <!-- SKRIN LOGIN -->
+    <div id="login-screen" class="screen active">
+        <input type="text" id="username" placeholder="Masukkan Nama Anda">
+        <button onclick="joinLobby()">Masuk Bilik Game</button>
+    </div>
+
+    <!-- SKRIN LOBBY -->
+    <div id="lobby-screen" class="screen">
+        <h3>Pemain Di Dalam Bilik (<span id="player-count">0</span>/4):</h3>
+        <div class="player-list" id="player-list"></div>
+        <p class="status">Menunggu hos memulakan game...</p>
+        <button id="start-btn" style="display:none;" onclick="startMatch()">Mula Game Sekarang! 🚀</button>
+    </div>
+
+    <!-- SKRIN GAMEPLAY -->
+    <div id="game-screen" class="screen">
+        <div id="question-num" class="status">Soalan 1</div>
+        <div id="question-text" style="font-size:1.3rem; font-weight:bold; margin-bottom:20px;">Memuatkan soalan...</div>
+        <div id="options-container">
+            <button class="option-btn" onclick="sendAns(0)" id="opt0"></button>
+            <button class="option-btn" onclick="sendAns(1)" id="opt1"></button>
+            <button class="option-btn" onclick="sendAns(2)" id="opt2"></button>
+            <button class="option-btn" onclick="sendAns(3)" id="opt3"></button>
+        </div>
+        <div id="feedback" style="margin-top:20px; font-weight:bold;"></div>
+    </div>
+
+    <!-- SKRIN KEPUTUSAN -->
+    <div id="result-screen" class="screen">
+        <h2>🏆 KEPUTUSAN AKHIR 🏆</h2>
+        <div class="player-list" id="final-scoreboard"></div>
+        <button onclick="window.location.reload()">Main Semula 🔄</button>
+    </div>
+</div>
+
+<script {timestamp="2026-06-03"}>
+    const socket = io();
+    let myName = "";
+
+    function joinLobby() {
+        myName = document.getElementById('username').value.trim();
+        if(myName === "") return alert("Nama tak boleh kosong!");
+        
+        socket.emit('joinGame', myName);
+        showScreen('lobby-screen');
+    }
+
+    socket.on('updatePlayers', (players) => {
+        document.getElementById('player-count').innerText = players.length;
+        const list = document.getElementById('player-list');
+        list.innerHTML = players.map(p => `<div>• <strong>${p.name}</strong> - ${p.score} Mata</div>`).join('');
+        
+        // Pemain pertama yang masuk akan jadi 'Hos' dan boleh tekan butang start
+        if(players.length >= 2 && players[0].name === myName) {
+            document.getElementById('start-btn').style.display = 'block';
+        }
+    });
+
+    function startMatch() {
+        socket.emit('startGame');
+    }
+
+    socket.on('nextQuestion', (data) => {
+        showScreen('game-screen');
+        document.getElementById('feedback').innerText = "";
+        document.getElementById('question-num').innerText = `Soalan ${data.index}`;
+        document.getElementById('question-text').innerText = data.question;
+        
+        // Enable butang semula
+        for(let i=0; i<4; i++) {
+            let btn = document.getElementById(`opt${i}`);
+            btn.innerText = data.options[i];
+            btn.disabled = false;
+            btn.style.background = "#f1f2f6";
+        }
+    });
+
+    function sendAns(index) {
+        socket.emit('submitAnswer', { answerIndex: index });
+        // Disable semua butang selepas pilih supaya tak boleh tekan banyak kali
+        for(let i=0; i<4; i++) document.getElementById(`opt${i}`).disabled = true;
+    }
+
+    socket.on('answerResult', (data) => {
+        let fb = document.getElementById('feedback');
+        if(data.correct) {
+            fb.innerHTML = "<span style='color:green;'>🎉 BETUL! +10 Mata!</span>";
+        } else {
+            fb.innerHTML = `<span style='color:red;'>❌ SALAH! Jawapan betul: ${data.correctAns}</span>`;
+        }
+    });
+
+    socket.on('gameOver', (sortedPlayers) => {
+        showScreen('result-screen');
+        const finalBoard = document.getElementById('final-scoreboard');
+        finalBoard.innerHTML = sortedPlayers.map((p, i) => `<div>#${i+1} <strong>${p.name}</strong>: ${p.score} Mata</div>`).join('');
+    });
+
+    socket.on('errorMsg', (msg) => {
+        alert(msg);
+        showScreen('login-screen');
+    });
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+</script>
+</body>
+</html>
